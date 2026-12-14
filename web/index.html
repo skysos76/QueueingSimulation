@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Queueing Simulation</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #172033;
+      background: #f3f6fb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1120px, calc(100% - 32px)); margin: 36px auto 64px; }
+    header { margin-bottom: 24px; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.8rem, 5vw, 2.5rem); letter-spacing: -0.04em; }
+    h2 { margin: 0 0 16px; font-size: 1.15rem; }
+    p { color: #596579; line-height: 1.55; }
+    .panel, .metric {
+      background: white;
+      border: 1px solid #e1e7f0;
+      border-radius: 14px;
+      box-shadow: 0 4px 18px #17203308;
+    }
+    .panel { padding: 22px; margin-bottom: 18px; }
+    form { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; align-items: end; }
+    label { display: grid; gap: 7px; color: #526075; font-size: .88rem; font-weight: 600; }
+    input {
+      width: 100%; padding: 11px 12px; border: 1px solid #cbd4e1; border-radius: 8px;
+      color: #172033; background: #fff; font: inherit;
+    }
+    input:focus { outline: 3px solid #3b82f633; border-color: #3b82f6; }
+    button {
+      min-height: 42px; border: 0; border-radius: 8px; padding: 10px 16px;
+      color: white; background: #2563eb; font: inherit; font-weight: 700; cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: .6; cursor: wait; }
+    .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .metric { padding: 16px; }
+    .metric span { display: block; color: #64748b; font-size: .82rem; }
+    .metric strong { display: block; margin-top: 7px; font-size: 1.45rem; }
+    .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 18px; }
+    .chart { min-width: 0; }
+    .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .chart text { fill: #64748b; font: 12px ui-sans-serif, system-ui, sans-serif; }
+    .gridline { stroke: #e8edf4; stroke-width: 1; }
+    .axis { stroke: #94a3b8; stroke-width: 1; }
+    .queue-line { fill: none; stroke: #2563eb; stroke-width: 2.5; stroke-linejoin: round; }
+    .bar { fill: #60a5fa; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: .88rem; white-space: nowrap; }
+    th, td { padding: 10px 12px; text-align: right; border-bottom: 1px solid #edf0f5; }
+    th { color: #526075; font-weight: 700; }
+    th:first-child, td:first-child { text-align: left; }
+    .table-heading { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+    .table-heading button { background: #e8efff; color: #1d4ed8; }
+    .table-heading button:hover { background: #dbe7ff; }
+    #status { min-height: 1.4em; color: #b42318; margin: 12px 0 0; }
+    .note { font-size: .86rem; }
+    @media (max-width: 600px) {
+      main { width: min(100% - 20px, 1120px); margin-top: 24px; }
+      .panel { padding: 16px; }
+      .table-heading { align-items: flex-start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Queueing Simulation</h1>
+      <p>Explore a single-server, first-come-first-served queue. Change the inputs and run the simulation.</p>
+    </header>
+
+    <section class="panel">
+      <form id="simulation-form">
+        <label>Simulation duration (minutes)
+          <input name="sim_time" type="number" min="0.01" step="any" value="480" required>
+        </label>
+        <label>Arrival rate (products per hour)
+          <input name="arrival_rate" type="number" min="0.01" step="any" value="18" required>
+        </label>
+        <label>Mean service time (minutes)
+          <input name="mean_service_time" type="number" min="0.01" step="any" value="2" required>
+        </label>
+        <label>Service-time standard deviation (minutes)
+          <input name="std_service_time" type="number" min="0" step="any" value="0.5" required>
+        </label>
+        <label>Random seed
+          <input name="seed" type="number" step="1" value="42" required>
+        </label>
+        <button id="run-button" type="submit">Run simulation</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <section id="metrics" class="metrics" aria-label="Simulation results"></section>
+
+    <section class="charts">
+      <article class="panel chart">
+        <h2>Queue length during production</h2>
+        <div id="queue-chart"></div>
+      </article>
+      <article class="panel chart">
+        <h2>Distribution of waiting times</h2>
+        <div id="waiting-chart"></div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <div class="table-heading">
+        <div>
+          <h2>First 10 products</h2>
+          <p class="note">Download the full results table as CSV.</p>
+        </div>
+        <button id="download-button" type="button" disabled>Download CSV</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr>
+            <th>Product</th><th>Arrival</th><th>Service</th><th>Service start</th><th>Waiting</th><th>Departure</th>
+          </tr></thead>
+          <tbody id="results-table"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.querySelector("#simulation-form");
+    const runButton = document.querySelector("#run-button");
+    const status = document.querySelector("#status");
+    const metricDefinitions = [
+      ["products_arrived", "Products arrived", value => Math.round(value)],
+      ["products_processed", "Products processed", value => Math.round(value)],
+      ["utilization_percent", "Machine utilization", value => `${value.toFixed(2)}%`],
+      ["average_waiting_time", "Average waiting time", value => `${value.toFixed(2)} min`],
+      ["average_service_time", "Average service time", value => `${value.toFixed(2)} min`],
+      ["average_system_time", "Average time in system", value => `${value.toFixed(2)} min`],
+      ["average_queue_length", "Average queue length", value => value.toFixed(2)]
+    ];
+    let lastProducts = [];
+
+    function metricCards(metrics) {
+      document.querySelector("#metrics").innerHTML = metricDefinitions.map(([key, label, format]) =>
+        `<article class="metric"><span>${label}</span><strong>${format(metrics[key])}</strong></article>`
+      ).join("");
+    }
+
+    function axes(width, height, left, top, right, bottom, xMax, yMax, yTicks) {
+      const plotWidth = width - left - right;
+      const plotHeight = height - top - bottom;
+      const lines = yTicks.map(value => {
+        const y = top + plotHeight * (1 - value / yMax);
+        return `<line class="gridline" x1="${left}" y1="${y}" x2="${width - right}" y2="${y}"/>
+          <text x="${left - 8}" y="${y + 4}" text-anchor="end">${value}</text>`;
+      }).join("");
+      return {
+        plotWidth, plotHeight, lines,
+        x: value => left + value / xMax * plotWidth,
+        y: value => top + (1 - value / yMax) * plotHeight,
+        base: height - bottom,
+        left, top, right, bottom, width, height
+      };
+    }
+
+    function renderQueueChart(products, simTime) {
+      const arrivals = products.map(item => item.Arrival_Time);
+      const starts = products.map(item => item.Service_Start);
+      const times = [...new Set([0, ...arrivals, ...starts, simTime])].sort((a, b) => a - b);
+      const lengths = times.map(time =>
+        arrivals.filter(value => value <= time).length - starts.filter(value => value <= time).length
+      );
+      const peak = Math.max(1, ...lengths);
+      const yMax = Math.ceil(peak / 2) * 2;
+      const yTicks = Array.from({length: Math.min(5, yMax + 1)}, (_, i) =>
+        Math.round(i * yMax / Math.max(1, Math.min(4, yMax)))
+      ).filter((value, index, list) => list.indexOf(value) === index);
+      const a = axes(760, 260, 48, 14, 14, 34, simTime, yMax, yTicks);
+      let path = `M ${a.x(times[0])} ${a.y(lengths[0])}`;
+      for (let i = 1; i < times.length; i++) {
+        path += ` H ${a.x(times[i])} V ${a.y(lengths[i])}`;
+      }
+      const xLabels = [0, simTime / 2, simTime].map(value =>
+        `<text x="${a.x(value)}" y="${a.height - 8}" text-anchor="middle">${value.toFixed(0)}</text>`
+      ).join("");
+      document.querySelector("#queue-chart").innerHTML = `
+        <svg viewBox="0 0 ${a.width} ${a.height}" role="img" aria-label="Queue length over time">
+          ${a.lines}<line class="axis" x1="${a.left}" y1="${a.base}" x2="${a.width - a.right}" y2="${a.base}"/>
+          <path class="queue-line" d="${path}"/>${xLabels}
+          <text x="${a.width / 2}" y="${a.height}" text-anchor="middle">Time (minutes)</text>
+        </svg>`;
+    }
+
+    function renderWaitingChart(products) {
+      const values = products.map(item => item.Waiting_Time);
+      const bins = 20;
+      const max = Math.max(1, ...values);
+      const counts = Array(bins).fill(0);
+      values.forEach(value => counts[Math.min(bins - 1, Math.floor(value / max * bins))]++);
+      const yMax = Math.max(1, ...counts);
+      const tickStep = Math.max(1, Math.ceil(yMax / 4));
+      const yTicks = [];
+      for (let value = 0; value <= yMax; value += tickStep) yTicks.push(value);
+      if (yTicks[yTicks.length - 1] !== yMax) yTicks.push(yMax);
+      const a = axes(760, 260, 48, 14, 14, 34, bins, yMax, yTicks);
+      const barWidth = a.plotWidth / bins;
+      const bars = counts.map((count, index) => {
+        const y = a.y(count);
+        return `<rect class="bar" x="${a.x(index) + 1}" y="${y}" width="${barWidth - 2}" height="${a.base - y}" rx="2"/>`;
+      }).join("");
+      const xLabels = [0, max / 2, max].map(value =>
+        `<text x="${a.x(value / max * bins)}" y="${a.height - 8}" text-anchor="middle">${value.toFixed(1)}</text>`
+      ).join("");
+      document.querySelector("#waiting-chart").innerHTML = `
+        <svg viewBox="0 0 ${a.width} ${a.height}" role="img" aria-label="Histogram of waiting times">
+          ${a.lines}<line class="axis" x1="${a.left}" y1="${a.base}" x2="${a.width - a.right}" y2="${a.base}"/>
+          ${bars}${xLabels}
+          <text x="${a.width / 2}" y="${a.height}" text-anchor="middle">Waiting time (minutes)</text>
+        </svg>`;
+    }
+
+    function renderTable(products) {
+      const body = document.querySelector("#results-table");
+      body.replaceChildren();
+      products.slice(0, 10).forEach((product, index) => {
+        const row = body.insertRow();
+        [index + 1, product.Arrival_Time, product.Service_Time, product.Service_Start,
+          product.Waiting_Time, product.Departure_Time].forEach((value, column) => {
+          const cell = row.insertCell();
+          cell.textContent = column === 0 ? value : Number(value).toFixed(2);
+        });
+      });
+    }
+
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      runButton.disabled = true;
+      status.textContent = "Running simulation…";
+      const values = new FormData(form);
+      const payload = {
+        sim_time: Number(values.get("sim_time")),
+        arrival_rate: Number(values.get("arrival_rate")) / 60,
+        mean_service_time: Number(values.get("mean_service_time")),
+        std_service_time: Number(values.get("std_service_time")),
+        seed: Number(values.get("seed"))
+      };
+      try {
+        const response = await fetch("/api/simulate", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || "Simulation failed.");
+        lastProducts = result.products;
+        metricCards(result.metrics);
+        renderQueueChart(result.products, result.sim_time);
+        renderWaitingChart(result.products);
+        renderTable(result.products);
+        document.querySelector("#download-button").disabled = false;
+        status.textContent = `Completed: ${result.products.length} products arrived.`;
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        runButton.disabled = false;
+      }
+    });
+
+    document.querySelector("#download-button").addEventListener("click", () => {
+      const columns = ["Arrival_Time", "Service_Time", "Service_Start", "Waiting_Time", "Departure_Time"];
+      const rows = [columns.join(","), ...lastProducts.map(product =>
+        columns.map(column => product[column]).join(",")
+      )];
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([rows.join("\n")], {type: "text/csv"}));
+      link.download = "queue-simulation-results.csv";
+      link.click();
+      URL.revokeObjectURL(link.href);
+    });
+
+    form.requestSubmit();
+  </script>
+</body>
+</html>
